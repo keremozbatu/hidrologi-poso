@@ -451,15 +451,17 @@ $('btnTele').onclick=async()=>{$('teleStat').textContent='Mengambil…';$('teleN
       rows.push([s.n,v.count?fx(v.total,1):'–',v.count+'/'+exp,v.count?v.first+'–'+v.last:'–',ok?'lengkap':!v.count?'belum ada':running?'berjalan':v.online===false?'offline':'kurang']);});
     save();
     const per='Periode 07:00 '+tglS(addDays(D,-1))+' → 07:00 '+tglS(D)+'.';
-    $('teleNote').textContent=!any?per+' Belum ada rekaman untuk periode ini. Perekaman otomatis aktif sejak 23 Nov 2026 20:45 WITA; total 24 jam lengkap pertama untuk laporan 25 Nov 2026.'
+    $('teleNote').textContent=!any?per+(d.last?' Belum ada rekaman untuk periode ini (rekaman terakhir '+d.last+').':' Perekam telemetri tidak mengirim data: 0 rekaman di semua stasiun dan belum ada rekaman terakhir. Kemungkinan trigger perekam Apps Script berhenti atau akses ke Sistem Telemetering berubah; cek menu Executions/Triggers di Apps Script. Sementara isi manual.')
       :per+(running?' Masih berjalan, total sampai rekaman '+(d.last?d.last.slice(11,16):'terakhir')+'.':'')+(nInc?' '+nInc+' stasiun belum lengkap (<90% rekaman), ditandai *.':' Semua stasiun lengkap.')+(d.expected?' Interval rekaman '+d.intervalMin+' menit.':' Interval rekaman diasumsikan 15 menit.');
     $('teleStat').innerHTML=any?'<span class="ok">✓ '+(d.last?d.last.slice(8,10)+'/'+d.last.slice(5,7)+' '+d.last.slice(11,16):'')+' WITA</span>':'';
+    if(!any)toast('Telemetri kosong untuk '+tglS(D));
     $('teleTbl').hidden=false;$('teleTbl').innerHTML='<h3>Telemetri curah hujan 07–07</h3><div class="scroll"><table class="mini"><thead><tr><th>Stasiun</th><th>mm</th><th>Rekaman</th><th>Jam</th><th>Status</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('')+'</tbody></table></div><p class="mut" style="margin:8px 0 0">Jumlah rekaman per interval dari Sistem Telemetering PLTA Poso, direkam otomatis tiap 5 menit oleh proxy. "Kurang" = rekaman di bawah 90% (ada interval hilang, total bisa lebih kecil dari sebenarnya).</p>';
     if(any){calcHujan(true);toast(any+' stasiun diisi dari telemetri')}
   }catch(e){$('teleStat').textContent='';$('teleNote').textContent='Gagal ambil telemetri ('+e.message+'). Isi manual.'}};
 
 /* ---------- BMKG ---------- */
 let bmkg=null; // sumber hujan aktif: BMKG atau Open-Meteo (src)
+const fcSrcData={}; // data terakhir per sumber (BMKG, Open-Meteo) untuk export CSV
 const DEFAULT_PROXY='https://script.google.com/macros/s/AKfycbxFwhA8r0gXk3VolVnyn36tm3Ze3RVH3531YJlgfg_66iDoTAXjpsEpZYTzRKYrj_cOWA/exec';
 function proxyUrl(){return ($('cfg_url').value||'').trim()||DEFAULT_PROXY}
 function jsonp(url){return new Promise((res,rej)=>{const cb='bmkg_cb_'+Date.now();const s=document.createElement('script');const t=setTimeout(()=>{cleanup();rej(new Error('timeout'))},20000);
@@ -480,10 +482,27 @@ function applyBmkg(announce){if(!bmkg)return;const SRC=bmkg.src||'BMKG',n=+$('p_
   const msg=[partial.length?'Parsial (hanya jam tersisa): '+partial.join(', ')+'.':'',missing.length?'Belum ada data '+SRC+' untuk '+missing.join(', ')+', isi manual.':'',errs.length?'Gagal: '+errs.join('; '):''].filter(Boolean).join(' ');
   $('bmkgNote').textContent=msg;if(announce)toast(filled+' nilai hujan diisi dari '+SRC);
   const dates=[...new Set(bmkg.stations.flatMap(s=>s.days.map(d=>d.date)))].sort();
-  $('bmkgTbl').hidden=false;$('bmkgTbl').innerHTML=`<h3>Total hujan ${SRC} per tanggal (WITA)</h3><div class="scroll"><table class="mini"><thead><tr><th>Stasiun</th>${dates.map(d=>`<th>${d.slice(8,10)}/${d.slice(5,7)}</th>`).join('')}</tr></thead><tbody>${bmkg.stations.map(s=>`<tr><td>${s.name}</td>${dates.map(dt=>{const d=s.days.find(x=>x.date===dt);return `<td>${d?fx(d.rain,1)+(d.complete?'':'ᵖ'):'–'}</td>`}).join('')}</tr>`).join('')}</tbody></table></div><p class="mut" style="margin:8px 0 0">${bmkg.src==='Open-Meteo'?`mm, akumulasi 07:00–07:00 WITA (tanggal = hari mulai periode). Nilai hasil model cuaca, bukan pengukuran. Sumber: Open-Meteo (open-meteo.com), diambil ${bmkg.fetchedAt}.`:`mm, jumlah tp tiap 3 jam. ᵖ = hari parsial. Sumber: BMKG (data.bmkg.go.id), diambil ${bmkg.fetchedAt}${bmkg.cached?' (cache)':''}.`}</p>`}
+  $('bmkgTbl').hidden=false;$('bmkgTbl').innerHTML=`<h3>Total hujan ${SRC} per tanggal (WITA)</h3><div class="scroll"><table class="mini"><thead><tr><th>Stasiun</th>${dates.map(d=>`<th>${d.slice(8,10)}/${d.slice(5,7)}</th>`).join('')}</tr></thead><tbody>${bmkg.stations.map(s=>`<tr><td>${s.name}</td>${dates.map(dt=>{const d=s.days.find(x=>x.date===dt);return `<td>${d?fx(d.rain,1)+(d.complete?'':'ᵖ'):'–'}</td>`}).join('')}</tr>`).join('')}</tbody></table></div><p class="mut" style="margin:8px 0 0">${bmkg.src==='Open-Meteo'?`mm, akumulasi 07:00–07:00 WITA (tanggal = hari mulai periode). Nilai hasil model cuaca, bukan pengukuran. Sumber: Open-Meteo (open-meteo.com), diambil ${bmkg.fetchedAt}.`:`mm, jumlah tp tiap 3 jam. ᵖ = hari parsial. Sumber: BMKG (data.bmkg.go.id), diambil ${bmkg.fetchedAt}${bmkg.cached?' (cache)':''}.`}</p><div class="btns" style="margin:10px 0 0"><button class="btn sm" type="button" id="btnFcCsv">⬇ Export CSV</button><span class="mut">${Object.keys(fcSrcData).join(' + ')}</span></div>`;
+  $('btnFcCsv').onclick=exportHujanCsv}
 $('btnBmkg').onclick=async()=>{$('bmkgStat').textContent='Mengambil…';
-  try{bmkg=await getBmkg(false);bmkg.src='BMKG';if(!bmkg.ok)throw new Error(bmkg.error||'Semua stasiun gagal');setDot(1);$('bmkgStat').innerHTML='<span class="ok">✓ '+bmkg.fetchedAt+'</span>';applyBmkg(true);runForecast()}
+  try{bmkg=await getBmkg(false);bmkg.src='BMKG';if(!bmkg.ok)throw new Error(bmkg.error||'Semua stasiun gagal');fcSrcData.BMKG=bmkg;setDot(1);$('bmkgStat').innerHTML='<span class="ok">✓ '+bmkg.fetchedAt+'</span>';applyBmkg(true);runForecast()}
   catch(e){setDot(0);$('bmkgStat').textContent='';$('bmkgNote').textContent=e.message}};
+
+/* ---------- EXPORT CSV HUJAN PRAKIRAAN ----------
+   Semua sumber yang sudah diambil (BMKG dan/atau Open-Meteo), satu baris per tanggal per sumber.
+   Kolom stasiun dalam mm; Rata-rata CA = Thiessen 5 stasiun catchment (stasiun kosong tidak ikut dibobot). */
+async function exportHujanCsv(){const srcs=Object.keys(fcSrcData);if(!srcs.length){toast('Ambil hujan BMKG atau Open-Meteo dulu');return}
+  const head=['Tanggal','Sumber',...ST.map(s=>s.n+' (mm)'),'Rata-rata CA Thiessen (mm)','Keterangan','Diambil'];
+  const lines=[head.join(',')];
+  srcs.forEach(src=>{const D=fcSrcData[src];const dates=[...new Set(D.stations.flatMap(s=>s.days.map(d=>d.date)))].sort();
+    dates.forEach(dt=>{let part=false;const vals=ST.map(s=>{const st=D.stations.find(x=>x.key===s.k);const d=st&&!st.error&&st.days.find(x=>x.date===dt);if(d&&!d.complete)part=true;return d?d.rain:NaN});
+      const ca=thAvail(vals);
+      lines.push([dt,src,...vals.map(v=>isNaN(v)?'':v.toFixed(1)),isNaN(ca)?'':ca.toFixed(2),part?'parsial':(src==='Open-Meteo'?'07-07 WITA':'jumlah tp 3-jam'),D.fetchedAt].map(x=>/[",]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x).join(','))})});
+  const name=todayISO()+' Prakiraan Hujan '+srcs.join(' ')+' Poso.csv';
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  try{const f=new File([blob],name,{type:'text/csv'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})&&/iPhone|iPad|Android/i.test(navigator.userAgent)){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast('CSV disimpan: '+name)}
 
 /* ---------- OPEN-METEO ----------
    Hujan per jam di titik ARR, dijumlah 07:00 D – 07:00 D+1 WITA (sama dengan laporan stasiun).
@@ -502,7 +521,7 @@ async function getOpenMeteo(){
   const fetchedAt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',dateStyle:'short',timeStyle:'short'}).format(new Date())+' WITA';
   return{ok:stations.some(s=>!s.error&&s.days.length),src:'Open-Meteo',fetchedAt,stations}}
 $('btnOm').onclick=async()=>{$('bmkgStat').textContent='Mengambil…';
-  try{const d=await getOpenMeteo();if(!d.ok)throw new Error('Open-Meteo tidak mengirim data');bmkg=d;$('bmkgStat').innerHTML='<span class="ok">✓ Open-Meteo '+d.fetchedAt+'</span>';applyBmkg(true);runForecast()}
+  try{const d=await getOpenMeteo();if(!d.ok)throw new Error('Open-Meteo tidak mengirim data');bmkg=d;fcSrcData['Open-Meteo']=d;$('bmkgStat').innerHTML='<span class="ok">✓ Open-Meteo '+d.fetchedAt+'</span>';applyBmkg(true);runForecast()}
   catch(e){$('bmkgStat').textContent='';$('bmkgNote').textContent=e.message}};
 
 /* ---------- PRAKIRAAN INFLOW & ELEVASI DARI HUJAN ----------
