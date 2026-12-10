@@ -181,6 +181,7 @@ details.day>div{padding:0 14px 12px}
     <label class="chk"><input type="checkbox" id="p_useElev" checked> Sertakan elevasi &amp; capacity outflow</label>
     <label class="chk"><input type="checkbox" id="p_useRain" checked> Sertakan prakiraan cuaca (curah hujan)</label>
     <div class="btns" style="margin:12px 0"><button class="btn sm" type="button" id="btnBmkg">⬇ Ambil hujan BMKG</button><button class="btn sm" type="button" id="btnOm">⬇ Ambil hujan Open-Meteo</button><span class="mut" id="bmkgStat"></span></div>
+    <div class="f"><span class="lbl">Durasi Open-Meteo</span><div class="seg" data-input="p_omDays"><button type="button" data-v="3">3 hari (setara BMKG)</button><button type="button" data-v="16">16 hari</button></div><input type="hidden" id="p_omDays" value="3"></div>
     <div class="note" id="bmkgNote"></div>
     <div id="pDays"></div>
     <div class="btns"><button class="btn pri" type="button" id="btnPrakira">Hitung</button><button class="btn" type="button" data-reset="prakira">Reset</button></div>
@@ -498,7 +499,7 @@ async function exportHujanCsv(){const srcs=Object.keys(fcSrcData);if(!srcs.lengt
     dates.forEach(dt=>{let part=false;const vals=ST.map(s=>{const st=D.stations.find(x=>x.key===s.k);const d=st&&!st.error&&st.days.find(x=>x.date===dt);if(d&&!d.complete)part=true;return d?d.rain:NaN});
       const ca=thAvail(vals);
       lines.push([dt,src,...vals.map(v=>isNaN(v)?'':v.toFixed(1)),isNaN(ca)?'':ca.toFixed(2),part?'parsial':(src==='Open-Meteo'?'07-07 WITA':'jumlah tp 3-jam'),D.fetchedAt].map(x=>/[",]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x).join(','))})});
-  const name=todayISO()+' Prakiraan Hujan '+srcs.join(' ')+' Poso.csv';
+  const name=todayISO()+' Prakiraan Hujan '+srcs.map(x=>x==='Open-Meteo'?'Open-Meteo '+fcSrcData[x].days+' hari':x).join(' ')+' Poso.csv';
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   try{const f=new File([blob],name,{type:'text/csv'});
     if(navigator.canShare&&navigator.canShare({files:[f]})&&/iPhone|iPad|Android/i.test(navigator.userAgent)){await navigator.share({files:[f],title:name});return}}catch(e){if(e&&e.name==='AbortError')return}
@@ -512,16 +513,19 @@ function omDays(time,prec){const sum={},n={};
     const key=jam>=8?t.slice(0,10):addDays(t.slice(0,10),-1);sum[key]=(sum[key]||0)+v;n[key]=(n[key]||0)+1}
   return Object.keys(sum).filter(k=>n[k]===24).sort().map(k=>({date:k,rain:Math.round(sum[k]*10)/10,complete:true}))}
 async function getOpenMeteo(){
-  const url='https://api.open-meteo.com/v1/forecast?latitude='+ST.map(s=>s.lat).join(',')+'&longitude='+ST.map(s=>s.lon).join(',')+'&hourly=precipitation&timezone=Asia%2FMakassar&past_days=1&forecast_days=16';
+  // Durasi: 3 hari (setara BMKG) atau 16 hari. Periode 07-07 butuh 1 hari kalender ekstra, maks 16 dari Open-Meteo.
+  const nd=+($('p_omDays').value||3),fd=Math.min(16,nd+1);
+  const url='https://api.open-meteo.com/v1/forecast?latitude='+ST.map(s=>s.lat).join(',')+'&longitude='+ST.map(s=>s.lon).join(',')+'&hourly=precipitation&timezone=Asia%2FMakassar&past_days=1&forecast_days='+fd;
   let j;try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);j=await r.json()}
   catch(e){throw new Error(IN_IFRAME?'Mode pratinjau Claude memblokir koneksi luar. Jalankan dari GitHub Pages.':'Tidak bisa terhubung ke Open-Meteo ('+e.message+').')}
   if(!Array.isArray(j))j=[j];
   const stations=ST.map((s,i)=>{const d=j[i];if(!d||!d.hourly)return{key:s.k,name:s.n,error:'tidak ada data',days:[]};
-    return{key:s.k,name:s.n,days:omDays(d.hourly.time,d.hourly.precipitation)}});
+    const t0=todayWita();return{key:s.k,name:s.n,days:omDays(d.hourly.time,d.hourly.precipitation).filter(x=>x.date>=(nd<=3?t0:addDays(t0,-1))&&x.date<addDays(t0,nd))}});
   const fetchedAt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',dateStyle:'short',timeStyle:'short'}).format(new Date())+' WITA';
-  return{ok:stations.some(s=>!s.error&&s.days.length),src:'Open-Meteo',fetchedAt,stations}}
+  return{ok:stations.some(s=>!s.error&&s.days.length),src:'Open-Meteo',days:nd,fetchedAt,stations}}
+function todayWita(){return new Date(Date.now()+8*36e5).toISOString().slice(0,10)}
 $('btnOm').onclick=async()=>{$('bmkgStat').textContent='Mengambil…';
-  try{const d=await getOpenMeteo();if(!d.ok)throw new Error('Open-Meteo tidak mengirim data');bmkg=d;fcSrcData['Open-Meteo']=d;$('bmkgStat').innerHTML='<span class="ok">✓ Open-Meteo '+d.fetchedAt+'</span>';applyBmkg(true);runForecast()}
+  try{const d=await getOpenMeteo();if(!d.ok)throw new Error('Open-Meteo tidak mengirim data');bmkg=d;fcSrcData['Open-Meteo']=d;$('bmkgStat').innerHTML='<span class="ok">✓ Open-Meteo '+d.days+' hari · '+d.fetchedAt+'</span>';applyBmkg(true);runForecast()}
   catch(e){$('bmkgStat').textContent='';$('bmkgNote').textContent=e.message}};
 
 /* ---------- PRAKIRAAN INFLOW & ELEVASI DARI HUJAN ----------
