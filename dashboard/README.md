@@ -45,7 +45,8 @@ Tanpa upload manual: Apps Script mengecek folder Drive tiap jam dan menyimpan is
 3. Pilih fungsi `pasangOtomatis` > Jalankan > izinkan akses (Drive, ambil library dari internet, trigger). Sinkron pertama langsung jalan.
 4. Terapkan > Kelola deployment > Edit > Versi baru (agar Web App memakai kode yang sama).
 
-- File dipilih: `.xlsx`/`.xlsm` terbaru di folder yang namanya mengandung `Analisa Hidrologi Base`.
+- File dipilih: `.xlsx`/`.xlsm` terbaru di folder yang namanya mengandung `Analisa Hidrologi Base` (spasi, `_`, titik, kurung diabaikan).
+- Simpan file Excel asli, jangan dikonversi ke Google Sheet: rumusnya menaut ke `00. Input Data Hidrologi.xlsx` dan jadi `#REF!` di Google Sheet. Matikan Drive > Setelan > "Konversi upload" bila aktif.
 - Disimpan hanya bila file berubah. Ditolak bila elevasi banyak di luar 505–515 mdpl atau file berakhir lebih awal dari data aktif.
 - Riwayat di sheet `_sync` (waktu, hasil, file, keterangan). Sinkron manual: jalankan `syncDrive`. Hentikan: `hapusOtomatis`.
 - Website menampilkan sumber "sinkron Drive <nama file> · waktu".

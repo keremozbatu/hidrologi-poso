@@ -162,8 +162,10 @@ function syncDrive(paksa) {
   if (!lock.tryLock(5000)) return;               // sinkron/upload lain sedang jalan
   let f = null;
   try {
-    f = fileTerbaru_();
-    if (!f) return status_('tidak ada file', 'Tidak ada file .xlsx/.xlsm berisi "' + NAMA_FILE + '" di folder.', null);
+    const ft = fileTerbaru_();
+    f = ft.f;
+    if (!f && ft.gs) return status_('tidak ada file', 'Yang ada hanya Google Sheet "' + ft.gs.getName() + '". Versi Google Sheet tidak bisa dipakai: rumusnya menaut ke file Excel lain (00. Input Data Hidrologi.xlsx) sehingga jadi #REF!. Simpan file Excel asli (.xlsx) di folder ini tanpa dikonversi.', null);
+    if (!f) return status_('tidak ada file', 'Tidak ada file .xlsx/.xlsm bernama "' + NAMA_FILE + '" di folder.', null);
     const sig = f.getId() + '|' + f.getLastUpdated().getTime() + '|' + f.getSize();
     const P = PropertiesService.getScriptProperties();
     if (!paksa && P.getProperty('SYNC_SIG') === sig) return;   // tidak berubah: diam
@@ -200,15 +202,18 @@ function folder_() {
   return DriveApp.getFolderById(m[1]);
 }
 
+/** File .xlsx/.xlsm terbaru yang namanya cocok. Nama dibandingkan tanpa spasi/_/titik/kurung. */
 function fileTerbaru_() {
-  const it = folder_().getFiles(), key = NAMA_FILE.toLowerCase();
-  let best = null;
+  const it = folder_().getFiles(), norm = (x) => String(x).toLowerCase().replace(/\.(xlsx|xlsm)$/, '').replace(/[^a-z0-9]/g, ''), key = norm(NAMA_FILE);
+  let best = null, gs = null;
   while (it.hasNext()) {
-    const f = it.next(), n = f.getName().toLowerCase();
-    if (n.indexOf(key) < 0 || !/\.(xlsx|xlsm)$/.test(n) || /^~\$/.test(n) || f.isTrashed()) continue;
+    const f = it.next(), n = f.getName();
+    if (f.isTrashed() || /^~\$/.test(n) || norm(n).indexOf(key) < 0) continue;
+    if (f.getMimeType() === MimeType.GOOGLE_SHEETS) { gs = f; continue; }
+    if (!/\.(xlsx|xlsm)$/i.test(n)) continue;
     if (!best || f.getLastUpdated() > best.getLastUpdated()) best = f;
   }
-  return best;
+  return { f: best, gs: gs };
 }
 
 function xlsx_() {
