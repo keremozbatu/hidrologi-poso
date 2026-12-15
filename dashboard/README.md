@@ -36,6 +36,22 @@ Sheet yang terisi:
 - `Data Harian`: tanggal, CH, elevasi, outflow, inflow, evaporasi (bisa dibaca/diunduh).
 - `_store`: data mentah untuk website. Jangan diedit manual.
 
+## Sinkron otomatis dari Google Drive
+
+Tanpa upload manual: Apps Script mengecek folder Drive tiap jam dan menyimpan isi file terbaru (cara baca dan cek sama persis dengan tombol upload).
+
+1. Tempel ulang `apps-script/Code.gs` versi terbaru ke editor Apps Script, simpan.
+2. Isi `FOLDER_DRIVE` dengan link folder tempat `01. Analisa Hidrologi Base.xlsx` (akun pemilik Apps Script harus punya akses baca ke folder itu), simpan.
+3. Pilih fungsi `pasangOtomatis` > Jalankan > izinkan akses (Drive, ambil library dari internet, trigger). Sinkron pertama langsung jalan.
+4. Terapkan > Kelola deployment > Edit > Versi baru (agar Web App memakai kode yang sama).
+
+- File dipilih: `.xlsx`/`.xlsm` terbaru di folder yang namanya mengandung `Analisa Hidrologi Base`.
+- Disimpan hanya bila file berubah. Ditolak bila elevasi banyak di luar 505–515 mdpl atau file berakhir lebih awal dari data aktif.
+- Riwayat di sheet `_sync` (waktu, hasil, file, keterangan). Sinkron manual: jalankan `syncDrive`. Hentikan: `hapusOtomatis`.
+- Website menampilkan sumber "sinkron Drive <nama file> · waktu".
+- Parser ada di `src/parse_core.js`; `build_site.py` menyalinnya ke `Code.gs` (antara penanda PARSER). Jangan edit salinan di `Code.gs`.
+- Versi artifact claude.ai tidak ikut sinkron Drive (tetap upload manual).
+
 ## Catatan
 
 - Repo ini public: siapa saja yang tahu alamatnya bisa melihat dashboard dan data. Kode admin hanya untuk menyimpan.

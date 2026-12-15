@@ -201,6 +201,7 @@ function refresh() {{
   for (const k of ['dashboard', 'neraca']) if (!document.getElementById('pg-' + k).hidden) render(k);
 }}
 const num = (v) => typeof v === 'number' && isFinite(v) ? v : null;
+const SRCL = (f, at) => (/ \\(Drive\\)$/.test(f) ? 'sinkron Drive ' + f.replace(/ \\(Drive\\)$/, '') : 'upload ' + f) + ' · ' + at;
 function applyDb(docs) {{
   const by = {{}}, chm = {{}}; let src = null, nb = null, srcC = null;
   docs.forEach((v) => {{
@@ -214,7 +215,7 @@ function applyDb(docs) {{
           curve: (v.curve || []).filter((c) => c && num(c.e) != null && num(c.s) != null).map((c) => [c.e, c.s]),
           el0: num(v.el0), sc: String(v.sc || 'KERING')
         }};
-        if (n.sim.length && n.ece.length === 12 && n.prod.length === 12 && n.curve.length >= 3 && n.el0 != null) nb = {{ n, src: 'upload ' + String(v.file || 'Excel') + ' · ' + String(v.at || '') }};
+        if (n.sim.length && n.ece.length === 12 && n.prod.length === 12 && n.curve.length >= 3 && n.el0 != null) nb = {{ n, src: SRCL(String(v.file || 'Excel'), String(v.at || '')) }};
       }} catch (e) {{ console.warn('neraca', e); }}
       return;
     }}
@@ -232,14 +233,14 @@ function applyDb(docs) {{
       if (!srcC || String(v.at) > srcC.at) srcC = {{ at: String(v.at || ''), file: String(v.file || 'Excel') }};
     }}
   }});
-  H.chm = chm; H.srcC = srcC ? 'upload ' + srcC.file + ' · ' + srcC.at : '';
+  H.chm = chm; H.srcC = srcC ? SRCL(srcC.file, srcC.at) : '';
   if (nb) {{ H.nb = nb.n; H.srcN = nb.src; }}
   if (Object.keys(by).length) {{
     const m = new Map();
     BASE0.forEach((r) => {{ if (!by[r[0].slice(0, 4)]) m.set(r[0], r); }});
     Object.values(by).forEach((a) => a.forEach((r) => m.set(r[0], r)));
     const b = [...m.values()].sort((a, c) => a[0] < c[0] ? -1 : a[0] > c[0] ? 1 : 0);
-    if (b.length >= 8) {{ H.base = b; H.src = 'upload ' + src.file + ' · ' + src.at; }}
+    if (b.length >= 8) {{ H.base = b; H.src = SRCL(src.file, src.at); }}
   }}
   refresh();
 }}
@@ -321,3 +322,14 @@ os.makedirs(GH,exist_ok=True)
 _open(GH+'/index.html','w').write(gh)
 print('gh', len(gh), gh.count('config.js'), 'claude.ai' in gh)
 print(len(html), [p[0] for p in pages])
+
+# Apps Script: salin parser bersama (parse_core.js) ke Code.gs agar sinkron Drive = upload web
+_gs=GH+'/apps-script/Code.gs'
+_core=_open(SRC+'/parse_core.js',encoding='utf-8').read().rstrip('\n')
+_m0='// ==== PARSER (disalin otomatis dari dashboard/src/parse_core.js oleh build_site.py, jangan edit di sini) ===='
+_m1='// ==== /PARSER ===='
+_t=_open(_gs,encoding='utf-8').read()
+assert _t.count(_m0)==1 and _t.count(_m1)==1, 'penanda PARSER di Code.gs hilang'
+_t=_t[:_t.index(_m0)+len(_m0)]+'\n'+_core+'\n'+_t[_t.index(_m1):]
+_open(_gs,'w',encoding='utf-8').write(_t)
+print('Code.gs parser', len(_core))

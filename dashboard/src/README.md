@@ -13,9 +13,10 @@ Jangan edit `../index.html` manual: perubahan hilang saat generator dijalankan u
 
 | File | Fungsi |
 |---|---|
-| `build_site.py` | Menyatukan 5 halaman jadi satu website; menulis versi GitHub Pages (pakai `config.js` + Google Sheet) dan versi artifact |
+| `build_site.py` | Menyatukan 5 halaman jadi satu website; menulis versi GitHub Pages (pakai `config.js` + Google Sheet) dan versi artifact; menyalin `parse_core.js` ke `../apps-script/Code.gs` |
 | `common.py` | Komponen tampilan bersama (kartu, tabel, chip, font) |
 | `dash.py` + `dash_site.py` | Dashboard + upload Excel |
+| `parse_core.js` | Parser Excel Analisa Hidrologi Base, dipakai upload web dan sinkron Drive di Apps Script |
 | `telemetri.py` + `tele_site.py` | Data Telemetri ARR/AWLR/AWS (filter bulan & tahun) |
 | `sim.py` + `sim_site.py` | Neraca Air & simulasi |
 | `peta.py` | Peta DAS, pin stasiun, status kalibrasi |
