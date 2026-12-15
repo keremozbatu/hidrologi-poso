@@ -17,7 +17,7 @@ def build(kp,left,bot):
     up=('<section class="card" id="update-data" style="display:flex;flex-direction:column;gap:12px">'
       '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline"><h2 style="margin:0;font-size:16px;font-weight:600">Update data harian dari Excel</h2>'
       '<span style="font-size:12px;color:#5A6675">Sumber aktif: {{src}}</span></div>'
-      '<p style="margin:0;font-size:14px;line-height:1.55;color:#14202E;max-width:900px">Upload file <b>Analisa Hidrologi Base</b> (.xlsx). Yang dibaca: sheet <b>Base Dashboard</b> (A tanggal, D CH, E elevasi, F outflow, G inflow, H evaporasi), <b>Simulasi Air</b>, <b>ECE</b>, <b>Perbandingan ECE</b> dan <b>Kurva Tampungan</b>. '
+      '<p style="margin:0;font-size:14px;line-height:1.55;color:#14202E;max-width:900px">Upload file <b>Analisa Hidrologi Base</b> (.xlsx). Yang dibaca: sheet <b>Base Dashboard</b> (A tanggal, D CH, E elevasi, F outflow, G inflow, H evaporasi), <b>Simulasi Air</b>, <b>ECE</b>, <b>Perbandingan ECE</b>, <b>Kurva Tampungan</b> dan <b>Raw_CH</b> (CH harian per stasiun ARR). '
       'Data dicek dulu, lalu disimpan ke database website setelah tombol Simpan ditekan. Semua yang membuka website langsung melihat data baru.</p>'
       '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">'
       '<label class="upbtn"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path></svg>Pilih file Excel'
@@ -30,7 +30,7 @@ def build(kp,left,bot):
       '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">'
       '<button type="button" class="savebtn" data-on-click="onSave" disabled="{{up.dis}}">Simpan ke database</button>'
       '<span style="font-size:12px;color:#5A6675">{{up.note}}</span></div>'
-      '<p style="margin:0;font-size:12px;color:#5A6675;border-top:1px solid #E6EAEF;padding-top:10px">Yang ikut ter-update: Dashboard (sheet Base Dashboard) dan Neraca Air (sheet Simulasi Air, ECE, Perbandingan ECE, Kurva Tampungan). Data Telemetri, Peta DAS dan Peta Skematik belum.</p>'
+      '<p style="margin:0;font-size:12px;color:#5A6675;border-top:1px solid #E6EAEF;padding-top:10px">Yang ikut ter-update: Dashboard (sheet Base Dashboard), Neraca Air (sheet Simulasi Air, ECE, Perbandingan ECE, Kurva Tampungan) dan peta CH bulanan di Peta DAS (sheet Raw_CH, IDW dihitung otomatis). Data Telemetri dan Peta Skematik belum.</p>'
       '</section>')
     return status, kp, left, bot, up
 
@@ -65,12 +65,51 @@ SCRIPT=r'''class Component extends DCLogic {
       const nv = (v) => (typeof v === 'number' && isFinite(v)) ? Math.round(v * 1000) / 1000 : null;
       const rows = [];
       raw.forEach((r) => { const d = ds(r[0]), el = nv(r[4]); if (d && el) rows.push([d, nv(r[3]), el, nv(r[5]), nv(r[6]), nv(r[7])]); });
-      const ck = this.check(rows), nb = this.parseNb(X, wb, ds, nv, rows);
-      ck.checks = ck.checks.concat(nb.checks);
-      this.setUp(Object.assign({ phase: 'ready', rows, nb: nb.nb }, ck));
+      const ck = this.check(rows), nb = this.parseNb(X, wb, ds, nv, rows), cp = this.parseCh(X, wb, ds);
+      ck.checks = ck.checks.concat(nb.checks, cp.checks);
+      this.setUp(Object.assign({ phase: 'ready', rows, nb: nb.nb, chm: cp.chm }, ck));
     } catch (err) {
       this.setUp({ phase: 'error', msg: err.message || String(err), mc: '#B42318', checks: [], rows: null });
     }
+  }
+  parseCh(X, wb, ds) {
+    // Raw_CH: CH harian per stasiun ARR -> rekap bulanan untuk IDW Peta DAS
+    const ok = '#2E7D4F', wr = '#B7791F', BL = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const ws = wb.Sheets['Raw_CH'];
+    if (!ws) return { chm: null, checks: [{ col: wr, t: 'Peta DAS tidak di-update', d: 'Sheet Raw_CH tidak ada.' }] };
+    const A = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const hi = A.findIndex((r) => r && String(r[0] || '').trim().toLowerCase() === 'tanggal');
+    if (hi < 0) return { chm: null, checks: [{ col: wr, t: 'Peta DAS tidak di-update', d: 'Raw_CH: baris judul "Tanggal" tidak ditemukan.' }] };
+    const hd = A[hi].map((v) => String(v || '').trim().toLowerCase());
+    const ST = ['Tentena', 'Salukaia', 'Panjo', 'Mayasari', 'Tindoli', 'Sulewana', 'Pandiri'];
+    const ci = {}; ST.forEach((s) => { const k = hd.findIndex((h) => h.startsWith('ch - ' + s.toLowerCase())); if (k >= 0) ci[s] = k; });
+    const ti = hd.findIndex((h) => h.startsWith('ch rata-rata das'));
+    const miss = ST.filter((s) => ci[s] == null);
+    if (miss.length > 3 || ti < 0) return { chm: null, checks: [{ col: wr, t: 'Peta DAS tidak di-update', d: 'Raw_CH: kolom ' + (ti < 0 ? '"CH Rata-rata DAS" ' : '') + (miss.length ? 'CH - ' + miss.join(', ') : '') + ' tidak ditemukan.' }] };
+    const num = (v) => typeof v === 'number' && isFinite(v);
+    const M = {};
+    let neg = 0;
+    A.slice(hi + 1).forEach((r) => {
+      const d = ds(r[0]); if (!d) return;
+      const k = d.slice(0, 7), day = +d.slice(8, 10);
+      const o = M[k] || (M[k] = { s: {}, th: 0, hb: 0, nd: new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7), 0)).getUTCDate(), dd: {} });
+      let any = false;
+      ST.forEach((s) => { if (ci[s] == null) return; const v = r[ci[s]]; if (!num(v)) return; if (v < 0) { neg++; return; } const a = o.s[s] || (o.s[s] = [0, 0]); a[0] += v; a[1]++; (o.dd[s] = o.dd[s] || {})[day] = v; any = true; });
+      if (num(r[ti])) o.th += r[ti];
+      if (any && day > o.hb) o.hb = day;
+    });
+    const chm = {};
+    // stasiun dengan data harian identik dengan stasiun lain (>= 80% hari hujan sama, min 5 hari): stasiun pertama dari pasangan tidak dipakai
+    const ident = (a, b) => { const d = Object.keys(a).filter((x) => x in b && (a[x] > 0 || b[x] > 0)); return d.length >= 5 && d.filter((x) => Math.abs(a[x] - b[x]) < 1e-9).length / d.length >= 0.8; };
+    Object.values(M).forEach((o) => { const dup = []; ST.forEach((s1, i) => ST.slice(i + 1).forEach((s2) => { if (o.dd[s1] && o.dd[s2] && !dup.includes(s1) && ident(o.dd[s1], o.dd[s2])) dup.push(s1); })); o.dup = dup; delete o.dd; });
+    Object.keys(M).sort().forEach((k) => { const o = M[k]; if (!o.hb) return; Object.values(o.s).forEach((a) => { a[0] = Math.round(a[0] * 100) / 100; }); o.th = Math.round(o.th * 100) / 100; chm[k] = o; });
+    const ks = Object.keys(chm);
+    if (!ks.length) return { chm: null, checks: [{ col: wr, t: 'Peta DAS tidak di-update', d: 'Raw_CH tidak berisi angka CH stasiun.' }] };
+    const lk = ks[ks.length - 1], lo = chm[lk], lbk = (k) => BL[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4);
+    const C = [{ col: ok, t: 'CH per stasiun ' + ks.length + ' bulan', d: lbk(ks[0]) + ' s.d. ' + lbk(lk) + (lo.hb < lo.nd ? ' (1–' + lo.hb + ' ' + BL[+lk.slice(5, 7) - 1] + ')' : '') + ' · ' + Object.keys(ci).length + ' stasiun. Peta DAS menghitung IDW otomatis.' }];
+    if (miss.length) C.push({ col: wr, t: 'Kolom stasiun tidak ada', d: 'Raw_CH: CH - ' + miss.join(', ') + '.' });
+    if (neg) C.push({ col: wr, t: neg + ' nilai CH stasiun negatif', d: 'Raw_CH: nilai negatif diabaikan.' });
+    return { chm, checks: C };
   }
   parseNb(X, wb, ds, nv, rows) {
     const ok = '#2E7D4F', wr = '#B7791F', bd = '#B42318', BL = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
@@ -149,14 +188,15 @@ SCRIPT=r'''class Component extends DCLogic {
     try {
       for (const y of Object.keys(by).sort()) {
         const rows = [...by[y].values()].map((r) => ({ d: r[0], ch: r[1], el: r[2], o: r[3], i: r[4], ev: r[5] }));
-        await H.db.doc('harian/y' + y).set({ y, rows, file: u.file, at });
+        const ch = {}; if (u.chm) Object.keys(u.chm).forEach((k) => { if (k.slice(0, 4) === y) ch[k] = u.chm[k]; });
+        await H.db.doc('harian/y' + y).set(Object.keys(ch).length ? { y, rows, file: u.file, at, ch } : { y, rows, file: u.file, at });
       }
       if (u.nb) {
         const n = u.nb;
         await H.db.doc('harian/neraca').set({ kind: 'neraca', file: u.file, at, el0: n.el0, sc: n.sc, ece: n.ece, prod: n.prod,
           sim: n.sim.map((r) => ({ d: r[0], o: r[1], i: r[2], el: r[3], s: r[4] })), curve: n.curve.map((c) => ({ e: c[0], s: c[1] })) });
       }
-      this.setUp({ phase: 'done', msg: 'Tersimpan (' + Object.keys(by).length + ' tahun, ' + u.rows.length + ' hari' + (u.nb ? ', Neraca Air ikut' : ', Neraca Air tidak') + '). Website sudah memakai data baru.', mc: '#2E7D4F', rows: null, nb: null });
+      this.setUp({ phase: 'done', msg: 'Tersimpan (' + Object.keys(by).length + ' tahun, ' + u.rows.length + ' hari' + (u.nb ? ', Neraca Air ikut' : ', Neraca Air tidak') + (u.chm ? ', CH Peta DAS ikut' : '') + '). Website sudah memakai data baru.', mc: '#2E7D4F', rows: null, nb: null, chm: null });
     } catch (err) {
       this.setUp({ phase: 'ready', msg: 'Gagal menyimpan: ' + (err && err.message || err) + '. Hanya pemilik/editor website yang bisa menyimpan.', mc: '#B42318' });
     }

@@ -34,6 +34,7 @@ File mentah tidak di-commit (repo public). Taruh di `extract/input/` lalu jalank
 | `extract.py` | `f1d6e36b-01._Analisa_Hidrologi_Base.xlsx`, Data Curah Hujan/Level Muka Air/Klimatologi/Histori Stasiun (nama file lihat skrip) | `data.json` |
 | `thiessen.py` | `gpkg/p.gpkg` + Analisa Hidrologi Base | bobot Thiessen di `data.json`, `geo.json` |
 | `geo.py`, `geo2023-2025.py` | `gpkg/p.gpkg`, `g2023/p.gpkg`, ... (GeoPackage peta IDW) | `geo.json`, `geo2023-2025.json` |
+| `idw_grid.py` | `gpkg/p.gpkg` (+ `g2023`–`g2025` untuk posisi stasiun per bulan) | `idw_grid.json`: grid 200 m (mask DAS, zona), koordinat ARR untuk IDW otomatis di Peta DAS |
 | `tele_parse.py` | `telemetri/*.xlsx` (Laporan Bulanan Hidrologi dari Drive) | `tele.json` |
 
 Setelah data diperbarui: jalankan `python3 build_site.py`, commit `../index.html` dan file JSON yang berubah.

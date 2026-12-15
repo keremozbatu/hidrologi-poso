@@ -27,6 +27,11 @@ Tanpa `config.js` diisi, website tetap jalan dengan data bawaan (s.d. 13 Des 202
 Buka dashboard > **Update data harian dari Excel** > pilih `01. Analisa Hidrologi Base.xlsx` > cek > **Simpan**.
 Saat pertama simpan, browser meminta kode admin (disimpan di browser itu). Semua pengunjung lain langsung melihat data baru saat membuka/refresh halaman.
 
+Sheet `Raw_CH` di Excel yang sama ikut dibaca (CH harian per stasiun ARR). Peta DAS lalu:
+- bulan yang datanya sama dengan input QGIS: tetap memakai peta QGIS;
+- bulan baru / data berubah (mis. bulan berjalan): peta dihitung otomatis di browser, yaitu IDW power 2, grid 200 m, isohyet, rata-rata DAS dan zona.
+  Stasiun tidak dipakai bila: data < 90 % hari, data harian identik dengan stasiun lain, atau CH < 0,2 × median stasiun lain (median ≥ 50 mm).
+
 Sheet yang terisi:
 - `Data Harian`: tanggal, CH, elevasi, outflow, inflow, evaporasi (bisa dibaca/diunduh).
 - `_store`: data mentah untuk website. Jangan diedit manual.

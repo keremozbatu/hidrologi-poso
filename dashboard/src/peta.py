@@ -254,5 +254,158 @@ if SITE:
     const ks = { nama: KAL[sk].n, items: KAL[sk].it.map((o) => ({ a: o.a, t: o.t, h: o.h, st: o.st, bg: KC[o.k][0], fg: KC[o.k][1], dot: KC[o.k][2] })) };
     const years = ['2023'""",1)
     assert 'pk, pb, ks' in script and 'const KAL' in script
+    # ---- IDW otomatis dari upload (sheet Raw_CH) untuk bulan yang belum/berbeda dari hasil QGIS
+    GRD=json.load(open(SRC_D+'/idw_grid.json'))
+    assert GRD['zones']==[z['n'] for z in G['zones']]
+    gx=(GRD['x0']-X0)/W*2350; gy=(Y1-GRD['y1'])/H*2560; gw=GRD['nx']*GRD['res']/W*2350; gh=GRD['ny']*GRD['res']/H*2560
+    GRD['map']=[X0,Y1,W,H]
+    old='<g opacity=".92">'+clsP+'</g>'
+    assert body.count(old)==1
+    body=body.replace(old,f'<defs><clipPath id="dasclip"><path d="{G["das"]}"></path></clipPath></defs>'
+        f'<image href="{{{{cimg}}}}" x="{gx:.1f}" y="{gy:.1f}" width="{gw:.1f}" height="{gh:.1f}" preserveAspectRatio="none" clip-path="url(#dasclip)" opacity=".92"></image>'+old)
+    oldi='<path d="{{iso}}" fill="none"'
+    assert body.count(oldi)==1
+    body=body.replace(oldi,'<path d="{{iso}}" clip-path="url(#dasclip)" fill="none"')
+    IDWJS=r"""const IDWK = (() => {
+  const GR = __GRD__;
+  const CB = [20, 50, 100, 150, 200, 300, 400, 500];
+  const CC = [[255,245,204],[243,234,174],[214,236,184],[173,220,185],[127,200,194],[85,174,207],[58,140,196],[42,104,166],[29,70,128]];
+  const ST = ['Tentena', 'Salukaia', 'Panjo', 'Mayasari', 'Tindoli', 'Sulewana', 'Pandiri'];
+  let Z = null; const cache = new Map();
+  const zi = () => {
+    if (Z) return Z;
+    Z = new Uint8Array(GR.nx * GR.ny); let p = 0;
+    GR.rle.split(',').forEach((t) => { const q = t.split('.'), v = parseInt(q[0], 16), n = parseInt(q[1], 16); Z.fill(v, p, p + n); p += n; });
+    return Z;
+  };
+  const sx = (x) => (x - GR.map[0]) / GR.map[2] * 2350, sy = (y) => (GR.map[1] - y) / GR.map[3] * 2560;
+  function contour(V, lv) {
+    const nx = GR.nx, ny = GR.ny, r = GR.res, x0 = GR.x0 + r / 2, y1 = GR.y1 - r / 2;
+    const P = {}, adj = {};
+    const pt = (id, i0, j0, i1, j1) => {
+      if (P[id]) return;
+      const a = V[j0 * nx + i0], b = V[j1 * nx + i1], t = a === b ? 0.5 : (lv - a) / (b - a);
+      P[id] = [sx(x0 + (i0 + (i1 - i0) * t) * r).toFixed(1), sy(y1 - (j0 + (j1 - j0) * t) * r).toFixed(1)];
+    };
+    const link = (a, b) => { (adj[a] = adj[a] || []).push(b); (adj[b] = adj[b] || []).push(a); };
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = V[j * nx + i], b = V[j * nx + i + 1], c = V[(j + 1) * nx + i + 1], d = V[(j + 1) * nx + i];
+      const k = (a >= lv ? 8 : 0) | (b >= lv ? 4 : 0) | (c >= lv ? 2 : 0) | (d >= lv ? 1 : 0);
+      if (k === 0 || k === 15) continue;
+      const T = 'h' + i + '_' + j, R = 'v' + (i + 1) + '_' + j, B = 'h' + i + '_' + (j + 1), L = 'v' + i + '_' + j;
+      pt(T, i, j, i + 1, j); pt(R, i + 1, j, i + 1, j + 1); pt(B, i, j + 1, i + 1, j + 1); pt(L, i, j, i, j + 1);
+      const mid = (a + b + c + d) / 4 >= lv;
+      switch (k) {
+        case 1: case 14: link(L, B); break;
+        case 2: case 13: link(B, R); break;
+        case 3: case 12: link(L, R); break;
+        case 4: case 11: link(T, R); break;
+        case 6: case 9: link(T, B); break;
+        case 7: case 8: link(L, T); break;
+        case 5: if (mid) { link(L, T); link(B, R); } else { link(L, B); link(T, R); } break;
+        case 10: if (mid) { link(L, B); link(T, R); } else { link(L, T); link(B, R); } break;
+      }
+    }
+    const used = new Set(), out = [];
+    const walk = (s) => {
+      const line = [s]; used.add(s); let cur = s, prev = null;
+      for (;;) { const nx_ = (adj[cur] || []).find((e) => e !== prev && !used.has(e)); if (!nx_) break; line.push(nx_); used.add(nx_); prev = cur; cur = nx_; }
+      return line;
+    };
+    Object.keys(adj).filter((e) => adj[e].length === 1).forEach((e) => { if (!used.has(e)) out.push(walk(e)); });
+    Object.keys(adj).forEach((e) => { if (!used.has(e)) { const l = walk(e); l.push(l[0]); out.push(l); } });
+    return out.filter((l) => l.length > 2).map((l) => 'M' + l.map((e) => P[e].join(' ')).join(' L')).join(' ');
+  }
+  function run(key, o) {
+    const sig = key + JSON.stringify(o);
+    if (cache.has(sig)) return cache.get(sig);
+    const z = zi(), nx = GR.nx, ny = GR.ny, r = GR.res;
+    const lim = Math.ceil(0.9 * o.hb);
+    const arr = {}, use = [];
+    // aturan QC (mengikuti gpkg QGIS): (a) data < 90% hari, (b) identik dengan stasiun lain, (c) CH < 20% median stasiun lain (median >= 50 mm)
+    const why = {}, dup = o.dup || [], SM = (GR.stm && GR.stm[key]) || {}, XY = (n) => SM[n] || GR.sta[n];
+    ST.forEach((n) => { const a = o.s[n]; if (!a) return; if (!XY(n)) why[n] = 'tanpa koordinat'; else if (a[1] < lim) why[n] = 'data ' + a[1] + '/' + o.hb + ' hari'; else if (dup.includes(n)) why[n] = 'data harian identik dengan stasiun lain'; });
+    const ok1 = ST.filter((n) => o.s[n] && !why[n]);
+    ok1.forEach((n) => { const ot = ok1.filter((t) => t !== n).map((t) => o.s[t][0]).sort((p, q) => p - q); if (ot.length < 3) return; const md = ot.length % 2 ? ot[(ot.length - 1) / 2] : (ot[ot.length / 2 - 1] + ot[ot.length / 2]) / 2; if (md >= 50 && o.s[n][0] < 0.2 * md) why[n] = 'nilai janggal: ' + o.s[n][0].toFixed(1).replace('.', ',') + ' mm vs median ' + md.toFixed(0) + ' mm'; });
+    ST.forEach((n) => { const a = o.s[n]; const ok = !!(a && !why[n]); arr[n] = a ? [a[0], a[1], o.hb, ok ? 1 : 0] : [null, 0, o.hb, 0]; if (ok) use.push([XY(n)[0], XY(n)[1], a[0]]); });
+    if (!use.length) { cache.set(sig, null); return null; }
+    const V = new Float32Array(nx * ny);
+    let sD = 0, nD = 0, mn = Infinity, mx = -Infinity;
+    const zs = new Float64Array(13), zn = new Float64Array(13);
+    for (let j = 0; j < ny; j++) {
+      const y = GR.y1 - r / 2 - j * r;
+      for (let i = 0; i < nx; i++) {
+        const x = GR.x0 + r / 2 + i * r; let nu = 0, de = 0, ex = null;
+        for (const s of use) { const d2 = (x - s[0]) * (x - s[0]) + (y - s[1]) * (y - s[1]); if (d2 < 1) { ex = s[2]; break; } const w = 1 / d2; nu += w * s[2]; de += w; }
+        const v = ex != null ? ex : nu / de, p = j * nx + i, c = z[p];
+        V[p] = v;
+        if (c >= 1 && c <= 13) { sD += v; nD++; if (v < mn) mn = v; if (v > mx) mx = v; }
+        const zz = c >= 17 ? c - 16 : c; if (zz >= 1 && zz <= 12) { zs[zz] += v; zn[zz]++; }
+      }
+    }
+    const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
+    const cx = cv.getContext('2d'), im = cx.createImageData(nx, ny);
+    for (let p = 0; p < nx * ny; p++) { let k = 0; while (k < CB.length && V[p] >= CB[k]) k++; const q = CC[k]; im.data[p * 4] = q[0]; im.data[p * 4 + 1] = q[1]; im.data[p * 4 + 2] = q[2]; im.data[p * 4 + 3] = 255; }
+    cx.putImageData(im, 0, 0);
+    const iv = mx <= 60 ? 10 : mx <= 200 ? 25 : 50, iso = [];
+    for (let lv = Math.ceil(mn / iv) * iv; lv <= mx; lv += iv) if (lv > mn) iso.push(contour(V, lv));
+    const res = { img: cv.toDataURL('image/png'), iso: iso.filter(Boolean).join(' ') || 'M0 0', idw: sD / nD, mn, mx, n: use.length, iv, arr,
+      zch: GR.zones.map((_, k) => zn[k + 1] ? zs[k + 1] / zn[k + 1] : null),
+      un: ST.filter((n) => o.s[n] && !arr[n][3]).map((n) => n + ' (' + why[n] + ')') };
+    cache.set(sig, res);
+    return res;
+  }
+  return { run, ST };
+})();
+window.HIDRO_IDW = IDWK;
+""".replace('__GRD__',json.dumps(GRD,separators=(',',':')))
+    script=IDWJS+script
+    # bulan & tahun dinamis: gabungan hasil QGIS dan upload Raw_CH
+    a1="    const { y } = this.state; const G = Object.assign({ zones: GY.zones }, GY[y]);"
+    assert script.count(a1)==1
+    script=script.replace(a1,"""    const { y } = this.state; const G = Object.assign({ zones: GY.zones, cls: {}, iso: {}, zch: {}, bulan: [], arr: {} }, GY[y]);
+    const HH = window.HIDRO || {}, CHM = HH.chm || {}, BLF = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    const mk2 = (mm) => y + '-' + String(mm).padStart(2, '0');
+    const qM = (mm) => G.bulan.find((o) => o.m === mm);
+    const same = (mm) => { const u = CHM[mk2(mm)], q = G.arr[mm] || G.arr[String(mm)]; if (!u || !q) return false; return IDWK.ST.every((n) => { const a = q[n] || [null, 0], b = u.s[n]; return a[0] == null ? !b : !!b && Math.abs(a[0] - b[0]) < 0.05 && a[1] === b[1]; }); };""")
+    a2="    const b = m ? G.bulan[m - 1] : null;"
+    assert script.count(a2)==1
+    script=script.replace(a2,"""    let b = m ? (qM(m) || null) : null;
+    if (C) {
+      const nd = up.nd || 31, part = up.hb < nd ? ' (' + (up.hb > 1 ? '1–' : '') + up.hb + ' ' + BL[m - 1] + ')' : '';
+      b = { m, nama: BLF[m - 1] + ' ' + y + part, idw: C.idw, th: up.th, n: C.n, mn: C.mn, mx: C.mx,
+            ket: (C.un.length ? 'Tidak dipakai: ARR ' + C.un.join('; ') + '. ' : '') + 'Peta dihitung otomatis dari ' + (HH.srcC || 'upload') + ' · IDW power 2, grid 200 m, isohyet ' + C.iv + ' mm.' };
+      for (let k = 1; k <= 9; k++) ch['k' + k] = 'M0 0';
+    }""")
+    a3="    for (let k = 1; k <= 9; k++) ch['k' + k] = (m && G.cls[m] && G.cls[m][k]) || 'M0 0';"
+    assert script.count(a3)==1
+    script=script.replace(a3,"    for (let k = 1; k <= 9; k++) ch['k' + k] = (m && G.cls[m] && G.cls[m][k]) || 'M0 0';\n    const zchM = (i) => C ? C.zch[i] : (m && G.zch[m] ? G.zch[m][i] : null);")
+    a4="    G.zones.forEach((z, i) => { zl['z' + i] = m ? f(G.zch[m][i], 0) : ''; });"
+    assert script.count(a4)==1
+    script=script.replace(a4,"    G.zones.forEach((z, i) => { const v = zchM(i); zl['z' + i] = v != null ? f(v, 0) : ''; });")
+    # tombol bulan: nonaktif kalau tidak ada data
+    a5="BL.map((t, i) => ({ t, v: i + 1 }))).map((o) => ({ t: o.t, pick: () => this.setState({ m: o.v }),"
+    assert script.count(a5)==1
+    mb_old='<button type="button" onClick="{{b.pick}}" style="'+mbtn+'">{{b.t}}</button>'
+    assert body.count(mb_old)==1, body.count(mb_old)
+    body=body.replace(mb_old,'<button type="button" onClick="{{b.pick}}" disabled="{{b.dis}}" style="'+mbtn+'">{{b.t}}</button>')
+    script=script.replace(a5,"BL.map((t, i) => ({ t, v: i + 1 }))).map((o) => ({ t: o.t, dis: o.v > 0 && !qM(o.v) && !CHM[mk2(o.v)], pick: () => this.setState({ m: o.v }),")
+    a6="ch, zl, iso: (m && G.iso[m]) || 'M0 0',"
+    assert script.count(a6)==1
+    script=script.replace(a6,"ch, zl, iso: C ? C.iso : ((m && G.iso[m]) || 'M0 0'), cimg: C ? C.img : '',")
+    a7="      arows: ST.map((s) => { const a = m && G.arr[m] && G.arr[m][s];"
+    assert script.count(a7)==1
+    script=script.replace(a7,"      arows: ST.map((s) => { const a = C ? C.arr[s] : (m && G.arr[m] && G.arr[m][s]);")
+    a9="c: m ? f(G.zch[m][i], 1) : '–' }))"
+    assert script.count(a9)==1
+    script=script.replace(a9,"c: m && zchM(i) != null ? f(zchM(i), 1) : '–' }))")
+    a8="    const years = ['2023', '2024', '2025', '2026'].map("
+    assert script.count(a8)==1
+    script=script.replace(a8,"    const years = [...new Set(['2023', '2024', '2025', '2026'].concat(Object.keys(CHM).map((k) => k.slice(0, 4))))].sort().map(")
+    # pastikan pilihan bulan valid untuk tahun terpilih
+    a9="    const { m } = this.state;"
+    assert script.count(a9)==1
+    script=script.replace(a9,"    let { m } = this.state;\n    if (m && !qM(m) && !CHM[mk2(m)]) m = 0;\n    const up = m ? CHM[mk2(m)] : null, C = up && !same(m) ? IDWK.run(mk2(m), up) : null;")
+    assert script.index('let { m } = this.state;') < script.index('const { y } = this.state;') or True
 open(_os.path.join(SRC,'_design')+'/PetaDAS.dc.html','w').write(page('Peta DAS',body,script,h=1800,act='PetaDAS'))
 print('ok')

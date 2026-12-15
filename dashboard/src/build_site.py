@@ -101,6 +101,7 @@ body{{margin:0;background:#F3F5F7;color:#14202E;font-family:'IBM Plex Sans',syst
 .skfull > section{{border:none!important;border-radius:0!important}}
 .sk-side{{flex:1 1 300px;min-width:300px;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto}}
 @media (max-width:1100px){{.cols,.skrow{{flex-direction:column;align-items:stretch}}.rp,.sk-side{{position:static;flex:auto;max-height:none;min-width:0}}}}
+#pg-peta-das button:disabled{{background:#F1F3F5!important;color:#A3ADB8!important;border-color:#E6EAEF!important;cursor:not-allowed}}
 @media (max-width:600px){{#pg-peta-das button[aria-label^="Kalibrasi alat"]>span{{font-size:9px!important;padding:1px 4px!important;line-height:11px!important}}#pg-peta-das button[aria-label^="Kalibrasi alat"] span[style*="font-weight:400"]{{display:none!important}}#pg-peta-das span[style*="border:1px solid #C2621A"]{{font-size:9px!important;padding:1px 4px!important;white-space:normal!important;display:inline-block;max-width:120px}}}}
 @media (max-width:860px){{.app{{flex-direction:column}}.side{{position:sticky;top:0;z-index:5;height:auto;width:auto;flex-direction:row;align-items:center;gap:12px;padding:8px 10px;overflow-x:auto}}.side nav{{flex-direction:row}}.brand>div:last-child,.foot{{display:none}}.logo{{width:36px;height:36px}}.logo img{{height:30px}}.nav{{white-space:nowrap}}#view{{padding:16px 12px 40px}}}}
 @media (prefers-reduced-motion:reduce){{*{{scroll-behavior:auto!important}}}}
@@ -201,7 +202,7 @@ function refresh() {{
 }}
 const num = (v) => typeof v === 'number' && isFinite(v) ? v : null;
 function applyDb(docs) {{
-  const by = {{}}; let src = null, nb = null;
+  const by = {{}}, chm = {{}}; let src = null, nb = null, srcC = null;
   docs.forEach((v) => {{
     if (!v) return;
     if (v.kind === 'neraca') {{
@@ -220,7 +221,18 @@ function applyDb(docs) {{
     if (!Array.isArray(v.rows) || !/^[0-9]{{4}}$/.test(String(v.y))) return;
     by[v.y] = v.rows.filter((o) => o && typeof o.d === 'string' && typeof o.el === 'number').map((o) => [o.d, num(o.ch), o.el, num(o.o), num(o.i), num(o.ev)]);
     if (!src || String(v.at) > src.at) src = {{ at: String(v.at || ''), file: String(v.file || 'Excel') }};
+    if (v.ch && typeof v.ch === 'object') {{
+      const ST = ['Tentena', 'Salukaia', 'Panjo', 'Mayasari', 'Tindoli', 'Sulewana', 'Pandiri'];
+      Object.keys(v.ch).forEach((k) => {{
+        const o = v.ch[k];
+        if (!/^[0-9]{{4}}-[0-9]{{2}}$/.test(k) || k.slice(0, 4) !== String(v.y) || !o || typeof o.s !== 'object' || !(o.hb >= 1 && o.hb <= 31)) return;
+        const s = {{}}; ST.forEach((n) => {{ const a = o.s[n]; if (Array.isArray(a) && typeof a[0] === 'number' && a[1] >= 1) s[n] = [a[0], Math.min(31, a[1] | 0)]; }});
+        chm[k] = {{ s, th: num(o.th), hb: o.hb | 0, nd: (o.nd | 0) || 31, dup: Array.isArray(o.dup) ? o.dup.filter((n) => ST.includes(n)) : [] }};
+      }});
+      if (!srcC || String(v.at) > srcC.at) srcC = {{ at: String(v.at || ''), file: String(v.file || 'Excel') }};
+    }}
   }});
+  H.chm = chm; H.srcC = srcC ? 'upload ' + srcC.file + ' · ' + srcC.at : '';
   if (nb) {{ H.nb = nb.n; H.srcN = nb.src; }}
   if (Object.keys(by).length) {{
     const m = new Map();
